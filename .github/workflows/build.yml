@@ -1,41 +1,79 @@
-name: IDADFY NEW - Clean Build
-
+name: IDADFY ZIP BUILD
 on:
   workflow_dispatch:
-
+permissions:
+  contents: read
 jobs:
   build:
     runs-on: macos-15-intel
-
     steps:
       - uses: actions/checkout@v4
-
+      - name: Extract complete source ZIP
+        run: |
+          set -euo pipefail
+          test -f IDADFY-NEW-Build-Fix.zip
+          mkdir -p clean-source
+          unzip -q IDADFY-NEW-Build-Fix.zip -d clean-source
+      - name: Check source structure
+        shell: bash
+        working-directory: clean-source
+        run: |
+          set -euo pipefail
+          mkdir -p diagnostics
+          ls -la | tee diagnostics/root.txt
+          test -f project.yml || { echo 'Missing root project.yml'; exit 1; }
+          test -f Idadfy/IdadfyApp.swift || { echo 'Missing Idadfy/IdadfyApp.swift; upload contents of ZIP, not enclosing folder'; exit 1; }
+          grep -Eq '^name: Idadfy[[:space:]]*$' project.yml || { echo 'Wrong project.yml: expected Idadfy from idadfy 2.zip'; exit 1; }
+          if grep -q 'SmartTubeIOSCore' project.yml; then echo 'Old SmartTube project.yml detected'; exit 1; fi
+          cp project.yml diagnostics/project.yml
       - name: Install XcodeGen
         run: brew install xcodegen
-
       - name: Generate Xcode project
-        run: xcodegen generate
-
+        shell: bash
+        working-directory: clean-source
+        run: |
+          set -o pipefail
+          xcodegen generate --spec project.yml 2>&1 | tee diagnostics/generate.log
       - name: Build unsigned IPA
+        shell: bash
+        working-directory: clean-source
         run: |
-          xcodebuild -project Idadfy.xcodeproj \
-            -scheme Idadfy \
-            -configuration Release \
-            -sdk iphoneos \
-            -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" build
-
-      - name: Package IPA
+          set -o pipefail
+          xcodebuild -version | tee diagnostics/xcode-version.txt
+          xcodebuild -project Idadfy.xcodeproj -scheme Idadfy \
+            -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY='' build 2>&1 | tee diagnostics/build.log
+      - name: Package and verify IPA
+        shell: bash
+        working-directory: clean-source
         run: |
+          set -euo pipefail
+          rm -rf Payload Idadfy.ipa
           mkdir -p Payload
           cp -R build/Build/Products/Release-iphoneos/Idadfy.app Payload/
+          test -f Payload/Idadfy.app/Info.plist
+          test -f Payload/Idadfy.app/Idadfy
           zip -qr Idadfy.ipa Payload
-
+          python3 - <<'PY'
+          import zipfile, plistlib
+          with zipfile.ZipFile('Idadfy.ipa') as z:
+              assert z.testzip() is None
+              p = plistlib.loads(z.read('Payload/Idadfy.app/Info.plist'))
+              assert p['CFBundleIdentifier'] == 'com.idadfy.app', p
+              assert p['CFBundleExecutable'] == 'Idadfy', p
+              print('Version:', p['CFBundleShortVersionString'], 'Build:', p['CFBundleVersion'])
+          PY
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: IDADFY-IPA
-          path: Idadfy.ipa
+          name: IDADFY-NEW-IPA
+          path: clean-source/Idadfy.ipa
           if-no-files-found: error
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: IDADFY-build-logs
+          path: clean-source/diagnostics/
+          if-no-files-found: warn
