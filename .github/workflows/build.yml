@@ -1,4 +1,4 @@
-name: Build IDADFY IPA
+name: IDADFY NEW - Clean Build
 
 on:
   workflow_dispatch:
