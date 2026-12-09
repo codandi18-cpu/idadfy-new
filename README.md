@@ -1,12 +1,34 @@
-# IDADFY 0.4.10 (build 18)
-Neon Glass UI retained. iOS 17+. SmartTube search and experimental direct audio for content permitting external playback; YouTubeKit dependency removed. Only a normal player-info request and direct audio MP4 URL are used; no additional token or restriction workarounds. Some or all streams may fail. Official visible video remains an option when native audio is off. Offline: Koleksi > Unduhan, import personal audio or authorized direct audio URLs. Native preference remains persisted. No automatic YouTube downloads.
+# IDADFY
 
-Windows: install Git for Windows if needed. Run UPDATE-GITHUB.bat from extracted folder. It clones the existing main branch into a temporary folder, replaces only the app source, vendor, tests, project config and iOS workflow, shows the diff, asks confirmation before commit/push. Other repository files are left alone. Then run the new Build IDADFY 0.4.10 (clean) workflow on main; download IDADFY-v0.4.10-unsigned, containing IDADFY-0.4.10-build18.ipa. CI checks version and build number. Sign with authorized credentials. No private credentials included.
+Pemutar musik iOS (SwiftUI) dengan stream audio YouTube langsung di perangkat lewat
+[YouTubeKit](https://github.com/b5i/YouTubeKit). Tanpa server, tanpa API key, ada background playback
+dan kontrol di lock screen.
 
-Bundled SmartTube core GPL-3.0: retain license and meet distribution obligations. Linux checks are not an iOS build or playback test.
+> **Hanya untuk pemakaian pribadi.** Mengambil stream dari YouTube melanggar ToS YouTube dan app
+> seperti ini tidak bisa masuk App Store. Sering rusak saat YouTube berubah; bila lagu gagal diputar,
+> perbarui YouTubeKit.
 
-0.4.10: if native stream resolution or playback fails, the official video player opens automatically without changing the persistent native preference. No decryption support added. Official video requires foreground playback and a user tap.
+## Cara build tanpa Mac (GitHub Actions)
+1. Upload semua isi folder ini ke repo GitHub (branch `main`).
+2. Tab **Actions** -> workflow **Build IPA** jalan otomatis (atau *Run workflow*).
+3. Setelah selesai, unduh artifact **Idadfy-ipa** -> ekstrak `Idadfy.ipa`.
+4. Install ke iPhone dengan **Sideloadly**, **AltStore** atau **SideStore** (Apple ID gratis, berlaku 7 hari).
 
-0.4.10: watchdog uses one deadline per playback attempt rather than resetting on repeated buffering notifications; resets when native audio starts, ignores failures after pause, clears stale video selection when a new track is selected, and sets current metadata before validation. No stream decryption or access-restriction workaround added. Official player may require a tap and foreground playback.
+## Cara build dengan Mac
+```
+brew install xcodegen
+xcodegen generate
+open Idadfy.xcodeproj
+```
+Pilih Team di *Signing & Capabilities*, lalu Run.
 
-Build metadata fix: explicit Info.plist version fields and Xcode build settings; update script replaces both ios.yml and build-final.yml. Run only IDADFY FINAL BUILD - 0.4.10 FIX, not build-v047. Verify checks the metadata inside the ZIP and the executable, with explicit errors. No playback changes. Windows updater and macOS build not tested here.
+## Struktur
+- `YouTubeService.swift` pencarian + resolve URL audio
+- `AudioPlayerManager.swift` AVPlayer, antrean, background audio, remote command
+- `*View.swift` UI bertema hijau IDADFY
+
+## Paket perbaikan build
+- Ekstrak ZIP dan upload `project.yml`, folder `Idadfy/`, dan `.github/workflows/build.yml` langsung pada root repo `codandi18-cpu/idadfy-new`. Jangan upload folder pembungkus atau gabungkan dengan proyek IDADFY lama.
+- Ganti isi workflow lama dengan workflow pada paket ini. Jalankan `IDADFY NEW - Clean Build` secara manual dari branch main.
+- Artifact `IDADFY-NEW-IPA` berisi `Idadfy.ipa`. Artifact `IDADFY-build-logs` berisi log diagnostik.
+- Perbaikan terbatas pada konfigurasi build dan import Combine; desain dan layanan streaming asli tidak diubah. Kompilasi Xcode dan pemutaran belum diuji.

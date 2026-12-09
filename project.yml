@@ -1,38 +1,33 @@
-name: IDADFY
+name: Idadfy
 options:
+  bundleIdPrefix: com.idadfy
   deploymentTarget:
-    iOS: '17.0'
-settings:
-  base:
-    SWIFT_VERSION: '5.0'
+    iOS: "16.0"
 packages:
-  SmartTubeIOSCore:
-    path: Vendor/SmartTubeIOSCore
+  YouTubeKit:
+    url: https://github.com/b5i/YouTubeKit
+    branch: main
 targets:
-  IDADFY:
+  Idadfy:
     type: application
     platform: iOS
+    sources: [Idadfy]
     dependencies:
-      - package: SmartTubeIOSCore
-    sources:
-      - path: IDADFY
-        excludes: [Info.plist]
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.idadfy.music
-        MARKETING_VERSION: "0.4.10"
-        CURRENT_PROJECT_VERSION: "18"
-        GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_CFBundleDisplayName: IDADFY
-        INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: YES
-        INFOPLIST_KEY_UILaunchScreen_Generation: YES
-        CODE_SIGN_STYLE: Automatic
-        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+      - package: YouTubeKit
     info:
-      path: IDADFY/Info.plist
+      path: Idadfy/Info.plist
       properties:
         CFBundleDisplayName: IDADFY
-        CFBundleShortVersionString: "$(MARKETING_VERSION)"
-        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
-        UIBackgroundModes: [audio]
         UILaunchScreen: {}
+        UIBackgroundModes: [audio]
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.idadfy.app
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: NO
