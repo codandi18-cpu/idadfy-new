@@ -1,0 +1,45 @@
+name: Deploy IDAD Web
+on:
+  push:
+    branches: [gh-pages]
+    paths: ['web/**','.github/workflows/idad-web.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: idad-pages
+  cancel-in-progress: true
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate app icon and validate
+        run: |
+          python3 - <<'PY'
+          import struct,zlib
+          from pathlib import Path
+          n=512
+          rows=bytearray()
+          for y in range(n):
+              rows.append(0)
+              for x in range(n):
+                  on=any(abs(x-(256+(i-2)*62))<18 and abs(y-256)<h/2 for i,h in enumerate([105,195,305,195,105]))
+                  rows.extend((196,255,50) if on else (10,12,9))
+          def chunk(k,v):
+              return struct.pack('>I',len(v))+k+v+struct.pack('>I',zlib.crc32(k+v)&0xffffffff)
+          Path('web/icon.png').write_bytes(b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',n,n,8,2,0,0,0))+chunk(b'IDAT',zlib.compress(rows))+chunk(b'IEND',b''))
+          PY
+          node --check web/app.js
+          node --check web/sw.js
+          python3 -m json.tool web/manifest.webmanifest >/dev/null
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web
+      - uses: actions/deploy-pages@v4
+        id: deployment
