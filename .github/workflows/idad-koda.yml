@@ -1,4 +1,4 @@
-name: IDAD - Koda v0.4
+name: IDAD - Neon Glass Build
 on:
   workflow_dispatch:
   push:
@@ -8,7 +8,7 @@ permissions:
   contents: read
 jobs:
   build:
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 45
     steps:
       - name: Checkout Koda v0.4
@@ -18,7 +18,7 @@ jobs:
           ref: 44fb8e1415c33fc9e8c1ced36e276ca88e406064
           path: koda
           persist-credentials: false
-      - name: Rename display name only
+      - name: Apply IDAD name and Neon Glass UI
         working-directory: koda
         run: |
           set -euo pipefail
@@ -35,6 +35,77 @@ jobs:
           info = plistlib.loads(p.read_bytes())
           info["CFBundleDisplayName"] = "IDAD"
           p.write_bytes(plistlib.dumps(info))
+
+          import json, struct, zlib, math
+          accent = Path("Koda/Assets.xcassets/AccentColor.colorset/Contents.json")
+          data = json.loads(accent.read_text())
+          for color in data["colors"]:
+              color["color"]["components"] = {"alpha":"1.000","red":"0.769","green":"1.000","blue":"0.196"}
+          accent.write_text(json.dumps(data, indent=2))
+          def replace(path, old, new):
+              p = Path(path)
+              s = p.read_text()
+              assert old in s, f"Missing expected UI anchor in {path}"
+              p.write_text(s.replace(old,new,1))
+          replace("Koda/App/AppSettings.swift", "flatMap(Theme.init(rawValue:)) ?? .system", "flatMap(Theme.init(rawValue:)) ?? .dark")
+          replace("Koda/App/KodaApp.swift", "RootView()\n            .appEnvironment(model)", "RootView()\n            .tint(Color(red: 0.769, green: 1, blue: 0.196))\n            .appEnvironment(model)")
+          replace("Koda/Screens/HomeView.swift", ".navigationTitle(greeting)", ".navigationTitle(\"IDAD\")")
+          replace("Koda/Screens/HomeView.swift", "private func sections(_ content: HomeModel.Content) -> some View {\n", """private func sections(_ content: HomeModel.Content) -> some View {
+                  VStack(alignment: .leading, spacing: 12) {
+                      HStack {
+                          Image(systemName: "waveform").font(.title2.bold())
+                          Text("IDAD").font(.headline.bold()).tracking(5)
+                          Spacer()
+                          Text("MUSIC").font(.caption2.bold()).tracking(3)
+                      }.foregroundStyle(Color.accentColor)
+                      Text("Find your rhythm.").font(.largeTitle.bold()).foregroundStyle(.white)
+                      Text("Your music. Your freedom.").font(.subheadline).foregroundStyle(.white.opacity(0.75))
+                  }
+                  .padding(24)
+                  .frame(maxWidth: .infinity, alignment: .leading)
+                  .background {
+                      RoundedRectangle(cornerRadius: 26)
+                          .fill(LinearGradient(colors: [.black, Color(red: 0.13, green: 0.22, blue: 0.06), .black], startPoint: .topLeading, endPoint: .bottomTrailing))
+                  }
+                  .overlay(RoundedRectangle(cornerRadius: 26).strokeBorder(Color.accentColor.opacity(0.35), lineWidth: 1))
+                  .padding(.horizontal, 20)
+          """)
+          replace("Koda/Screens/HomeView.swift", "Trending songs to get Koda to know you", "Discover your next favourite with IDAD")
+          replace("Koda/Screens/SearchView.swift", '.navigationTitle("Search")', '.navigationTitle("Jelajah")')
+          replace("Koda/Screens/SearchView.swift", '"Songs, artists, albums or a link"', '"Cari lagu, artis, atau album"')
+          replace("Koda/Screens/LibraryView.swift", '.navigationTitle("Library")', '.navigationTitle("Koleksi")')
+          replace("Koda/App/RootView.swift", 'Tab("Home", systemImage: "house.fill"', 'Tab("Beranda", systemImage: "house.fill"')
+          replace("Koda/App/RootView.swift", 'Tab("Library", systemImage: "square.stack.fill"', 'Tab("Koleksi", systemImage: "square.stack.fill"')
+          replace("Koda/Player/NowPlayingView.swift", "MeshBackground(palette: app.nowPlayingPalette.palette, isAnimating: player.wantsToPlay && app.settings.animatesPlayerBackground)", """LinearGradient(colors: [.black, Color(red: 0.10, green: 0.19, blue: 0.04), .black], startPoint: .topLeading, endPoint: .bottomTrailing).ignoresSafeArea()""")
+          # A new waveform icon for the existing asset catalog and in-app logo.
+          def png(path, n=1024):
+              rows = bytearray()
+              for y in range(n):
+                  rows.append(0)
+                  for x in range(n):
+                      glow = max(0.0, 1.0 - math.hypot(x-n/2,y-n/2)/(n*0.72))
+                      rgb = (int(8+12*glow),int(9+28*glow),int(7+6*glow))
+                      for i,h in enumerate([210,390,610,390,210]):
+                          cx = n/2 + (i-2)*124
+                          dy = abs(y-n/2)
+                          dx = abs(x-cx)
+                          radius = 37
+                          if dx*dx + max(0,dy-(h/2-radius))**2 <= radius**2:
+                              rgb=(196,255,50)
+                              break
+                      rows.extend(rgb)
+              def chunk(k,v):
+                  return struct.pack(">I",len(v))+k+v+struct.pack(">I",zlib.crc32(k+v)&0xffffffff)
+              path.parent.mkdir(parents=True,exist_ok=True)
+              path.write_bytes(b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack(">IIBBBBB",n,n,8,2,0,0,0))+chunk(b'IDAT',zlib.compress(rows,9))+chunk(b'IEND',b''))
+          png(Path("Koda/Assets.xcassets/KodaIcon.imageset/KodaIcon.png"))
+          icon = Path("Koda/Assets.xcassets/IDADIcon.appiconset")
+          png(icon/"IDAD.png")
+          (icon/"Contents.json").write_text(json.dumps({"images":[{"filename":"IDAD.png","idiom":"universal","platform":"ios","size":"1024x1024"}],"info":{"author":"xcode","version":1}},indent=2))
+          p = Path("Koda.xcodeproj/project.pbxproj")
+          t = p.read_text()
+          assert "ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;" in t
+          p.write_text(t.replace("ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;", "ASSETCATALOG_COMPILER_APPICON_NAME = IDADIcon;"))
           PY
           mkdir -p ../output ../diagnostics
           git diff > ../diagnostics/IDAD-branding.patch
@@ -43,7 +114,7 @@ jobs:
         working-directory: koda
         run: |
           set -euo pipefail
-          git ls-files -z | tar --null -T - -czf ../output/IDAD-corresponding-source.tar.gz
+          { git ls-files -z; git ls-files --others --exclude-standard -z; } | tar --null -T - -czf ../output/IDAD-corresponding-source.tar.gz
           cp LICENSE ../output/LICENSE
       - name: Build unsigned iOS application
         working-directory: koda
@@ -84,7 +155,7 @@ jobs:
       - name: Upload IDAD IPA
         uses: actions/upload-artifact@v4
         with:
-          name: IDAD-IPA
+          name: IDAD-Neon-IPA
           path: output/IDAD.ipa
           if-no-files-found: error
       - name: Upload GPL source
