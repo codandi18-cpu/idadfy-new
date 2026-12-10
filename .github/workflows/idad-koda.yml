@@ -1,0 +1,105 @@
+name: IDAD - Koda v0.4
+on:
+  workflow_dispatch:
+  push:
+    branches: [idad-koda]
+    paths: ['.github/workflows/idad-koda.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - name: Checkout Koda v0.4
+        uses: actions/checkout@v4
+        with:
+          repository: Ivorisnoob/iKoda
+          ref: 44fb8e1415c33fc9e8c1ced36e276ca88e406064
+          path: koda
+          persist-credentials: false
+      - name: Rename display name only
+        working-directory: koda
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          python3 - <<'PY'
+          from pathlib import Path
+          import plistlib
+          p = Path("Koda.xcodeproj/project.pbxproj")
+          s = p.read_text()
+          old = "INFOPLIST_KEY_CFBundleDisplayName = Koda;"
+          assert old in s
+          p.write_text(s.replace(old, "INFOPLIST_KEY_CFBundleDisplayName = IDAD;"))
+          p = Path("Koda-Info.plist")
+          info = plistlib.loads(p.read_bytes())
+          info["CFBundleDisplayName"] = "IDAD"
+          p.write_bytes(plistlib.dumps(info))
+          PY
+          mkdir -p ../output ../diagnostics
+          git diff > ../diagnostics/IDAD-branding.patch
+          git status --short
+      - name: Preserve corresponding source and license
+        working-directory: koda
+        run: |
+          set -euo pipefail
+          git ls-files -z | tar --null -T - -czf ../output/IDAD-corresponding-source.tar.gz
+          cp LICENSE ../output/LICENSE
+      - name: Build unsigned iOS application
+        working-directory: koda
+        run: |
+          set -o pipefail
+          xcodebuild -project Koda.xcodeproj -scheme Koda -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build 2>&1 | tee ../diagnostics/build.log | tail -n 80
+      - name: Package IPA
+        working-directory: koda
+        run: |
+          set -euo pipefail
+          app=build/Build/Products/Release-iphoneos/Koda.app
+          test -d "$app"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$app/Info.plist" | grep -x IDAD
+          for ext in "$app"/PlugIns/*.appex; do
+            test -d "$ext" || continue
+            if [[ "$(basename "$ext")" == KodaWidgets.appex ]]; then
+              codesign --force --sign - --entitlements Koda-iOS.entitlements "$ext"
+            else
+              codesign --force --sign - "$ext"
+            fi
+          done
+          codesign --force --sign - --entitlements Koda-iOS.entitlements "$app"
+          codesign --verify --deep --strict "$app"
+          mkdir -p Payload
+          ditto "$app" Payload/Koda.app
+          zip -qry ../output/IDAD.ipa Payload
+          python3 - <<'PY'
+          import zipfile, plistlib
+          with zipfile.ZipFile('../output/IDAD.ipa') as z:
+              assert z.testzip() is None
+              p = plistlib.loads(z.read('Payload/Koda.app/Info.plist'))
+              assert p['CFBundleDisplayName'] == 'IDAD'
+              print('Verified:', p['CFBundleDisplayName'], p.get('CFBundleShortVersionString'), p.get('MinimumOSVersion'))
+          PY
+      - name: Upload IDAD IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: IDAD-IPA
+          path: output/IDAD.ipa
+          if-no-files-found: error
+      - name: Upload GPL source
+        uses: actions/upload-artifact@v4
+        with:
+          name: IDAD-GPL-source
+          path: |
+            output/IDAD-corresponding-source.tar.gz
+            output/LICENSE
+            diagnostics/IDAD-branding.patch
+          if-no-files-found: error
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: IDAD-build-logs
+          path: diagnostics/
+          if-no-files-found: ignore
