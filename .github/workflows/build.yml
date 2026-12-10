@@ -1,12 +1,9 @@
-name: IDADFY Clean IPA Build
+name: IDADFY v0.4.10 ZIP Build
 on:
   workflow_dispatch:
   push:
-    branches: [main]
-    paths:
-      - '.github/workflows/build.yml'
-      - 'project.yml'
-      - 'Idadfy/**'
+    branches: [v0410]
+    paths: ['IDADFY-v0410-source.zip']
 permissions:
   contents: read
 jobs:
@@ -15,50 +12,38 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-      - name: Check source
-        run: |
-          mkdir -p diagnostics
-          ls -la | tee diagnostics/root.txt
-          test -f project.yml
-          test -f Idadfy/IdadfyApp.swift
-          grep -Eq '^name: Idadfy[[:space:]]*$' project.yml
-          xcodebuild -version | tee diagnostics/xcode-version.txt
-      - name: Install XcodeGen
-        run: command -v xcodegen || brew install xcodegen
-      - name: Generate project
-        run: |
-          set -o pipefail
-          xcodegen generate --spec project.yml 2>&1 | tee diagnostics/generate.log
-      - name: Build unsigned application
-        run: |
-          set -o pipefail
-          xcodebuild -project Idadfy.xcodeproj -scheme Idadfy -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY='' build 2>&1 | tee diagnostics/build.log
-      - name: Package and verify IPA
+      - name: Prepare isolated source
         run: |
           set -euo pipefail
-          mkdir -p output/Payload
-          cp -R build/Build/Products/Release-iphoneos/Idadfy.app output/Payload/
-          test -f output/Payload/Idadfy.app/Idadfy
-          cd output
-          zip -qr Idadfy.ipa Payload
-          python3 - <<'PY'
-          import zipfile, plistlib
-          with zipfile.ZipFile('Idadfy.ipa') as z:
-              assert z.testzip() is None
-              p = plistlib.loads(z.read('Payload/Idadfy.app/Info.plist'))
-              assert p['CFBundleIdentifier'] == 'com.idadfy.app'
-              print('Version:', p['CFBundleShortVersionString'], 'Build:', p['CFBundleVersion'])
-          PY
+          mkdir -p diagnostics clean-source
+          test -s IDADFY-v0410-source.zip
+          unzip -tq IDADFY-v0410-source.zip
+          unzip -q IDADFY-v0410-source.zip -d clean-source
+          cd clean-source
+          test -s IDADFY/IDADFYApp.swift
+          test -s Vendor/SmartTubeIOSCore/Package.swift
+          test -s project.yml
+          grep -F 'MARKETING_VERSION: "0.4.10"' project.yml
+      - name: Install XcodeGen
+        run: command -v xcodegen || brew install xcodegen
+      - name: Build IPA
+        run: |
+          set -o pipefail
+          cd clean-source
+          bash build-unsigned.sh 2>&1 | tee ../diagnostics/build.log
+      - name: Verify IPA
+        working-directory: clean-source
+        run: python3 tests/verify_ipa.py output/IDADFY-0.4.10-build18.ipa 0.4.10 18
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: IDADFY-NEW-IPA
-          path: output/Idadfy.ipa
+          name: IDADFY-v0410-build18
+          path: clean-source/output/IDADFY-0.4.10-build18.ipa
           if-no-files-found: error
       - name: Upload diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: IDADFY-build-logs
+          name: IDADFY-v0410-diagnostics
           path: diagnostics/
-          if-no-files-found: warn
+          if-no-files-found: ignore
