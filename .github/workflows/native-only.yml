@@ -1,0 +1,76 @@
+name: IDADFY 0.4.11 Native Only
+on:
+  workflow_dispatch:
+  push:
+    branches: [v0410]
+    paths: ['.github/workflows/native-only.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15-intel
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract and patch native-only source
+        run: |
+          set -euo pipefail
+          mkdir -p native-source diagnostics
+          unzip -q IDADFY-v0410-source.zip -d native-source
+          cd native-source
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('IDADFY/IDADFYApp.swift')
+          s = p.read_text()
+          a = s.index('    @Published var videoSelection:')
+          b = s.index('    private let smartTube', a)
+          s = s[:a] + s[b:]
+          s = s.replace('; videoSelection = nil', '')
+          a = s.index('            if !authorizedNativeAudio {')
+          b = s.index('            player.pause();', a + len('            if !authorizedNativeAudio {'))
+          s = s[:a] + s[b:]
+          s = s.replace('self.openOfficialVideo()', 'self.failPlayback("Audio native tidak tersedia: " + error.localizedDescription)')
+          a = s.index('    func openOfficialVideo()')
+          b = s.index('    private func startAudio', a)
+          s = s[:a] + s[b:]
+          s = s.replace('        if let track = current, track.id.hasPrefix("yt:"), !offlineMode, networkAvailable { openOfficialVideo(); return }\n', '')
+          s = s.replace('guard let current, videoSelection == nil else', 'guard let current else')
+          s = s.replace('Toggle("Audio native (konten berizin)",isOn:$m.authorizedNativeAudio)', 'Label("Audio native selalu aktif",systemImage:"headphones")')
+          s = s.replace('Preferensi audio native disimpan otomatis. Mode ini hanya untuk konten yang mengizinkan pemutaran eksternal; background YouTube tidak dijamin. Jika audio gagal, pemutar video resmi dibuka otomatis tanpa mengubah preferensi audio native.', 'Mode audio native selalu aktif untuk konten yang mengizinkan pemutaran eksternal. Jika stream tidak tersedia, IDADFY menampilkan error tanpa membuka video.')
+          s = s.replace('Player(m:m).fullScreenCover(item:$m.videoSelection) { track in VideoPlayback(track:track) }','Player(m:m)')
+          s = s.replace('.fullScreenCover(item:Binding(get:{showPlayer ? nil : m.videoSelection},set:{m.videoSelection = $0})) { track in VideoPlayback(track:track) }','')
+          s = s.replace('Gunakan video resmi atau audio lokal berizin.', 'Gunakan sumber audio yang mengizinkan pemutaran eksternal atau koleksi offline.')
+          for forbidden in ['videoSelection','authorizedNativeAudio','openOfficialVideo','VideoPlayback']:
+              assert forbidden not in s, forbidden
+          p.write_text(s)
+          Path('IDADFY/YouTubeSearch.swift').unlink()
+          for p in [Path('project.yml'), Path('build-unsigned.sh')]:
+              s = p.read_text().replace('0.4.10','0.4.11').replace('build18','build19').replace('"18"','"19"').replace("'18'","'19'").replace('VERSION=18','VERSION=19').replace('/ 18','/ 19')
+              p.write_text(s)
+          PY
+          swiftc -frontend -parse IDADFY/*.swift
+          swiftc IDADFY/Catalog.swift IDADFY/OfflineStore.swift tests/main.swift -o /tmp/idadfy-native-test
+          /tmp/idadfy-native-test
+      - name: Install XcodeGen
+        run: command -v xcodegen || brew install xcodegen
+      - name: Build native IPA
+        run: |
+          set -o pipefail
+          cd native-source
+          bash build-unsigned.sh 2>&1 | tee ../diagnostics/build.log
+      - name: Verify IPA
+        working-directory: native-source
+        run: python3 tests/verify_ipa.py output/IDADFY-0.4.11-build19.ipa 0.4.11 19
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: IDADFY-v0411-native-build19
+          path: native-source/output/IDADFY-0.4.11-build19.ipa
+          if-no-files-found: error
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: IDADFY-v0411-diagnostics
+          path: diagnostics/
+          if-no-files-found: ignore
